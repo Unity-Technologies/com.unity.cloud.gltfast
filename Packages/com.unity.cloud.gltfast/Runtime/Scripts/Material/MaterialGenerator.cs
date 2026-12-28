@@ -265,7 +265,7 @@ namespace GLTFast.Materials
             {
                 Logger?.Warning(LogCode.TopologyPointsMaterialUnsupported);
             }
-            if (!s_DefaultMaterialGenerated)
+            if (!s_DefaultMaterialGenerated || s_DefaultMaterial == null)
             {
                 s_DefaultMaterial = GenerateDefaultMaterial(pointsSupport);
                 s_DefaultMaterialGenerated = true;

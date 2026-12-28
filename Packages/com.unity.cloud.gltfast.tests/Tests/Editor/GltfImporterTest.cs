@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections;
+using System.Linq;
 using GLTFast.Tests.Import;
 using NUnit.Framework;
 using UnityEditor;
@@ -9,6 +10,8 @@ using UnityEngine;
 
 #if !GLTFAST_EDITOR_IMPORT_OFF
 using System.IO;
+using UnityEditor.SceneManagement;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 #endif
 
@@ -18,6 +21,74 @@ namespace GLTFast.Editor.Tests
     class GltfImporterTest
     {
         const string k_TestPath = "Temp-glTF-tests";
+
+#if !GLTFAST_EDITOR_IMPORT_OFF
+        const string k_Issue53SourcePath = "Packages/com.unity.cloud.gltfast.tests/Tests/Resources/Issue53/NoMaterialTriangle.glb";
+
+        [Test]
+        public void DefaultMaterialSurvivesAnimationSettingReimports()
+        {
+            var destinationDirectory = $"Assets/{k_TestPath}/Issue53";
+            if (!AssetDatabase.IsValidFolder(destinationDirectory))
+            {
+                AssetDatabase.CreateFolder($"Assets/{k_TestPath}", "Issue53");
+            }
+
+            var destination = $"{destinationDirectory}/NoMaterialTriangle.glb";
+            AssetDatabase.DeleteAsset(destination);
+            FileUtil.CopyFileOrDirectory(k_Issue53SourcePath, destination);
+            AssetDatabase.ImportAsset(destination, ImportAssetOptions.ForceSynchronousImport);
+            SetAnimationMethod(destination, GLTFast.AnimationMethod.Mecanim);
+
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(destination);
+            Assert.NotNull(prefab, "The issue GLB should import as a GameObject.");
+            var scenePath = $"{destinationDirectory}/Repro.unity";
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+            EditorSceneManager.SaveScene(scene, scenePath);
+            AssertDefaultMaterial(destination, instance, "initial Mecanim import");
+
+            SetAnimationMethod(destination, GLTFast.AnimationMethod.Legacy);
+            AssertSavedSceneHasDefaultMaterial(destination, scenePath, "Mecanim to Legacy");
+
+            SetAnimationMethod(destination, GLTFast.AnimationMethod.Mecanim);
+            AssertSavedSceneHasDefaultMaterial(destination, scenePath, "Legacy to Mecanim");
+
+            SetAnimationMethod(destination, GLTFast.AnimationMethod.Legacy);
+            AssertSavedSceneHasDefaultMaterial(destination, scenePath, "repeated Legacy reimport");
+        }
+
+        static void SetAnimationMethod(string assetPath, GLTFast.AnimationMethod method)
+        {
+            var importer = AssetImporter.GetAtPath(assetPath);
+            var serialized = new SerializedObject(importer);
+            var animationMethod = serialized.FindProperty("importSettings.animationMethod");
+            Assert.NotNull(animationMethod, "Could not find the Animation import setting.");
+            animationMethod.enumValueIndex = (int)method;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            importer.SaveAndReimport();
+        }
+
+        static void AssertSavedSceneHasDefaultMaterial(string assetPath, string scenePath, string step)
+        {
+            var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+            var instance = scene.GetRootGameObjects().First();
+            AssertDefaultMaterial(assetPath, instance, step);
+        }
+
+        static void AssertDefaultMaterial(string assetPath, GameObject instance, string step)
+        {
+            var materials = AssetDatabase.LoadAllAssetsAtPath(assetPath).OfType<Material>();
+            Assert.IsTrue(materials.Any(material => material.name == "glTF-Default-Material"),
+                $"The imported asset lost glTF-Default-Material after {step}.");
+            var renderer = instance.GetComponentInChildren<Renderer>(true);
+            Assert.NotNull(renderer, $"The imported scene has no renderer after {step}.");
+            Assert.IsTrue(renderer.sharedMaterials.Length > 0 && renderer.sharedMaterials.All(material => material != null),
+                $"The scene instance has a missing material after {step}.");
+            Assert.IsTrue(renderer.sharedMaterials.Any(material => material.name == "glTF-Default-Material"),
+                $"The scene instance does not use glTF-Default-Material after {step}.");
+        }
+#endif
 
         [OneTimeSetUp]
         public void OneTimeSetup()
