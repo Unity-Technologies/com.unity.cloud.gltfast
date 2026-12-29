@@ -38,7 +38,12 @@ namespace GLTFast.Editor.Tests
             AssetDatabase.DeleteAsset(destination);
             FileUtil.CopyFileOrDirectory(k_Issue53SourcePath, destination);
             AssetDatabase.ImportAsset(destination, ImportAssetOptions.ForceSynchronousImport);
-            SetAnimationMethod(destination, GLTFast.AnimationMethod.Mecanim);
+            using (var importer = new SerializedObject(AssetImporter.GetAtPath(destination)))
+            {
+                var animationMethod = importer.FindProperty("importSettings.animationMethod");
+                Assert.NotNull(animationMethod, "Could not find the Animation import setting.");
+                Assert.AreEqual((int)GLTFast.AnimationMethod.Mecanim, animationMethod.enumValueIndex);
+            }
 
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(destination);
             Assert.NotNull(prefab, "The issue GLB should import as a GameObject.");
